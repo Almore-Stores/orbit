@@ -63,6 +63,8 @@ model user {
   isOwner                  Boolean?
   picture                  String?
   username                 String?
+  email                    String?                 @unique
+  emailVerified            DateTime?
   registered               Boolean?
   isFirstLogin             Boolean?                @default(true)
   birthdayDay              Int?
@@ -105,6 +107,7 @@ model user {
   promotionRecommendationsReceived promotionRecommendation[] @relation("RecommendationTarget")
   promotionRecommendationsReviewed promotionRecommendation[] @relation("RecommendationReviewer")
   media                     media[]
+  emailVerifications        emailVerification[]
 }
 
 model AuthSession {
@@ -155,6 +158,22 @@ model VerificationState {
   @@index([code])
 }
 
+/// Pending email address change. The address is only written to `user` once the
+/// code is confirmed, so an unverified (possibly mistyped) address is never used
+/// for outbound mail.
+model emailVerification {
+  id        String   @id @default(cuid())
+  userId    BigInt
+  email     String
+  code      String
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  user      user     @relation(fields: [userId], references: [userid], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([email])
+}
+
 model pendingVerification {
   token            String   @id @unique @default(uuid()) @db.Uuid
   userid           Int
@@ -196,8 +215,8 @@ model userInfo {
 model QuotaRole {
   quotaId String @db.Uuid
   roleId  String @db.Uuid
-  quota   Quota  @relation(fields: [quotaId], references: [id])
-  role    role   @relation(fields: [roleId], references: [id])
+  quota   Quota  @relation(fields: [quotaId], references: [id], onDelete: Cascade)
+  role    role   @relation(fields: [roleId], references: [id], onDelete: Cascade)
 
   @@unique([quotaId, roleId])
 }
@@ -257,8 +276,8 @@ model DepartmentMember {
 model QuotaDepartment {
   quotaId      String     @db.Uuid
   departmentId String     @db.Uuid
-  quota        Quota      @relation(fields: [quotaId], references: [id])
-  department   department @relation(fields: [departmentId], references: [id])
+  quota        Quota      @relation(fields: [quotaId], references: [id], onDelete: Cascade)
+  department   department @relation(fields: [departmentId], references: [id], onDelete: Cascade)
 
   @@unique([quotaId, departmentId])
 }
