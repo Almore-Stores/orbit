@@ -118,10 +118,21 @@ export async function handler(req: AuthenticatedRequest, res: NextApiResponse<Da
               workspaceGroupId: true,
             },
           },
+
+          workspaceMemberships: {
+            select: {
+              workspaceGroupId: true,
+            },
+          },
         },
       });
 
-      const ids = [...new Set(dbuser?.roles.map((role) => role.workspaceGroupId) ?? [])];
+      const ids = [
+        ...new Set([
+          ...(dbuser?.roles.map((role) => role.workspaceGroupId) ?? []),
+          ...(dbuser?.workspaceMemberships.map((membership) => membership.workspaceGroupId) ?? []),
+        ]),
+      ];
 
       const workspaceRows = ids.length
         ? await prisma.workspace.findMany({
@@ -142,8 +153,8 @@ export async function handler(req: AuthenticatedRequest, res: NextApiResponse<Da
 
       const workspaces = workspaceRows.map((workspace) => ({
         groupId: workspace.groupId,
-        groupThumbnail: workspace.groupLogo,
-        groupName: workspace.customName ?? workspace.groupName,
+        groupThumbnail: workspace.groupLogo ?? '',
+        groupName: workspace.customName ?? workspace.groupName ?? '',
       }));
 
       const result: Data = {

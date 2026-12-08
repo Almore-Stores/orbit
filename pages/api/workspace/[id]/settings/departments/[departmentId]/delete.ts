@@ -22,7 +22,6 @@ const handler = async (req: NextApiRequest, res: NextApiResponse) => {
       },
     });
 
-    // Then delete the department
     await prisma.department.delete({
       where: {
         id: departmentId as string,

@@ -35,6 +35,7 @@ type Data = {
       noticesEnabled: boolean;
       resignationsEnabled: boolean;
       policiesEnabled: boolean;
+      departmentLeadsEnabled: boolean;
       widgets: string[];
       allianceMaxStrikes: number;
     };
@@ -78,7 +79,52 @@ export async function handler(req: AuthenticatedRequest, res: NextApiResponse<Da
     },
   });
   if (!user) return res.status(401).json({ success: false, error: 'Unauthorized' });
-  if (!user.roles.length) return res.status(401).json({ success: false, error: 'Unauthorized' });
+
+  let membership = user.workspaceMemberships[0];
+  if (!membership && user.isOwner) {
+    membership = await prisma.workspaceMember.upsert({
+      where: {
+        workspaceGroupId_userId: {
+          workspaceGroupId: workspace.groupId,
+          userId: user.userid,
+        },
+      },
+      update: { isAdmin: true },
+      create: {
+        workspaceGroupId: workspace.groupId,
+        userId: user.userid,
+        isAdmin: true,
+        joinDate: new Date(),
+      },
+    });
+
+    let staffRole = workspace.roles[0];
+    if (!staffRole) {
+      staffRole = await prisma.role.create({
+        data: {
+          workspaceGroupId: workspace.groupId,
+          name: 'Staff',
+          permissions: ['admin'],
+          groupRoles: [],
+          position: 0,
+        },
+      });
+      workspace.roles.push(staffRole);
+    }
+
+    if (!user.roles.some((role) => role.id === staffRole.id)) {
+      await prisma.user.update({
+        where: { userid: user.userid },
+        data: { roles: { connect: { id: staffRole.id } } },
+      });
+      user.roles.push(staffRole);
+    }
+  }
+
+  const isWorkspaceAdmin = membership?.isAdmin === true || user.isOwner === true;
+  if (!user.roles.length && !isWorkspaceAdmin) {
+    return res.status(401).json({ success: false, error: 'Unauthorized' });
+  }
 
   const groupName = workspace.groupName || 'Unknown Group';
   const groupLogo = workspace.groupLogo || '';
@@ -94,6 +140,7 @@ export async function handler(req: AuthenticatedRequest, res: NextApiResponse<Da
     policiesConfig,
     homeConfig,
     allianceStrikesConfig,
+    departmentLeadsConfig,
   ] = await Promise.all([
     getConfig('theme', workspace.groupId),
     getConfig('darkTheme', workspace.groupId),
@@ -106,6 +153,7 @@ export async function handler(req: AuthenticatedRequest, res: NextApiResponse<Da
     getConfig('policies', workspace.groupId),
     getConfig('home', workspace.groupId),
     getConfig('alliance_strikes', workspace.groupId),
+    getConfig('department_leads', workspace.groupId),
   ]);
   const sessionTypes = ['shift', 'training', 'event', 'other'];
   const sessionPermissions: Record<string, string> = {};
@@ -180,25 +228,26 @@ export async function handler(req: AuthenticatedRequest, res: NextApiResponse<Da
     'Workspace customisation': 'workspace_customisation',
   };
 
-  const membership = user.workspaceMemberships[0];
-  const isAdmin = membership?.isAdmin || false;
+  const isAdmin = isWorkspaceAdmin;
+  const rolePermissions = user.roles[0]?.permissions ?? [];
+  const yourPermission = isAdmin ? Object.values(permissions) : rolePermissions;
 
   res.status(200).json({
     success: true,
-    permissions: user.roles[0].permissions,
+    permissions: yourPermission,
     workspace: {
       groupId: workspace.groupId,
       groupThumbnail: groupLogo,
       groupName: groupName,
       customName: workspace.customName ?? '',
-      yourPermission: isAdmin ? Object.values(permissions) : user.roles[0].permissions,
+      yourPermission,
       groupTheme: themeconfig,
       groupDarkTheme: darkThemeConfig,
       roles: workspace.roles.map((r) => ({
         ...r,
         groupRoles: r.groupRoles.map((id) => id.toString()),
       })),
-      yourRole: user.roles[0].id,
+      yourRole: user.roles[0]?.id ?? null,
       lastSynced: workspace.lastSynced,
       lastSyncedSuccessful: workspace.lastSyncedSuccessful,
       settings: {
@@ -209,6 +258,7 @@ export async function handler(req: AuthenticatedRequest, res: NextApiResponse<Da
         noticesEnabled: noticesConfig?.enabled || false,
         resignationsEnabled: resignationsConfig?.enabled || false,
         policiesEnabled: policiesConfig?.enabled || false,
+        departmentLeadsEnabled: departmentLeadsConfig?.enabled || false,
         widgets: homeConfig?.widgets || [],
         allianceMaxStrikes: normalizeAllianceMaxStrikes(
           allianceStrikesConfig?.maxStrikes ?? ALLIANCE_STRIKES_DEFAULT_MAX,

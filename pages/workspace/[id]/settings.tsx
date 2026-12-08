@@ -11,7 +11,7 @@ import { loginState } from '@/state';
 import prisma from '@/utils/database';
 import { withPermissionCheckSsr } from '@/utils/permissionsManager';
 import { getSessionByToken } from '@/utils/session';
-import { getUsername, getDisplayName, getThumbnail } from '@/utils/userinfoEngine';
+import { getThumbnail } from '@/utils/userinfoEngine';
 import {
   IconHome,
   IconLock,
@@ -87,6 +87,9 @@ export const getServerSideProps: GetServerSideProps = withPermissionCheckSsr(
           where: {
             workspaceGroupId: Number.parseInt(params.id as string),
           },
+          orderBy: {
+            position: 'desc',
+          },
         },
         workspaceMemberships: {
           where: {
@@ -100,34 +103,45 @@ export const getServerSideProps: GetServerSideProps = withPermissionCheckSsr(
       where: {
         workspaceGroupId: Number.parseInt(params.id as string),
       },
+      orderBy: {
+        position: 'asc',
+      },
     });
 
     const departments = await prisma.department.findMany({
       where: {
         workspaceGroupId: Number.parseInt(params.id as string),
       },
+      include: {
+        leadUser: {
+          select: {
+            userid: true,
+            username: true,
+            picture: true,
+          },
+        },
+      },
+      orderBy: {
+        name: 'asc',
+      },
     });
 
-    const usersWithInfo = await Promise.all(
-      users.map(async (user) => {
-        const username = user.username || (await getUsername(user.userid));
-        const thumbnail = user.picture || getThumbnail(user.userid);
-        const displayName = user.username || (await getDisplayName(user.userid));
-        return {
-          ...user,
-          userid: Number(user.userid),
-          username,
-          thumbnail,
-          displayName,
-          workspaceMemberships: user.workspaceMemberships?.map((m) => ({
-            ...m,
-            userId: Number(m.userId),
-            lineManagerId: m.lineManagerId ? Number(m.lineManagerId) : null,
-            joinDate: m.joinDate ? m.joinDate.toISOString() : null,
-          })),
-        };
-      }),
-    );
+    const usersWithInfo = users.map((user) => {
+      const username = user.username || `User ${user.userid}`;
+      return {
+        ...user,
+        userid: Number(user.userid),
+        username,
+        thumbnail: user.picture || getThumbnail(user.userid),
+        displayName: username,
+        workspaceMemberships: user.workspaceMemberships?.map((m) => ({
+          ...m,
+          userId: Number(m.userId),
+          lineManagerId: m.lineManagerId ? Number(m.lineManagerId) : null,
+          joinDate: m.joinDate ? m.joinDate.toISOString() : null,
+        })),
+      };
+    });
 
     return {
       props: {
@@ -143,7 +157,18 @@ export const getServerSideProps: GetServerSideProps = withPermissionCheckSsr(
           groupRoles: r.groupRoles.map((id) => id.toString()),
         })),
         departments: departments.map((d) => ({
-          ...d,
+          id: d.id,
+          name: d.name,
+          color: d.color,
+          workspaceGroupId: d.workspaceGroupId,
+          leadUserId: d.leadUserId ? Number(d.leadUserId) : null,
+          leadUser: d.leadUser
+            ? {
+                userid: Number(d.leadUser.userid),
+                username: d.leadUser.username,
+                picture: d.leadUser.picture,
+              }
+            : null,
           createdAt: d.createdAt ? d.createdAt.toISOString() : null,
           updatedAt: d.updatedAt ? d.updatedAt.toISOString() : null,
         })),
@@ -182,6 +207,7 @@ const FEATURE_FLAGS = [
   'Policies',
   'Forms',
   'Recommendations',
+  'DepartmentLeads',
 ];
 
 const SECTIONS = {
@@ -201,7 +227,7 @@ const SECTIONS = {
       .map(([key, Component]) => ({
         key,
         component: Component,
-        title: Component.title,
+        title: (Component as any).title,
       })),
   },
   activity: {
@@ -213,7 +239,7 @@ const SECTIONS = {
       .map(([key, Component]) => ({
         key,
         component: Component,
-        title: Component.title,
+        title: (Component as any).title,
       })),
   },
   features: {
@@ -225,7 +251,7 @@ const SECTIONS = {
       .map(([key, Component]) => ({
         key,
         component: Component,
-        title: Component.title,
+        title: (Component as any).title,
       })),
   },
   api: {
@@ -235,7 +261,7 @@ const SECTIONS = {
     components: Object.entries(Api).map(([key, Component]) => ({
       key,
       component: Component,
-      title: Component.title,
+      title: (Component as any).title,
     })),
   },
   permissions: {
@@ -257,7 +283,7 @@ const SECTIONS = {
     components: Object.entries(Instance).map(([key, Component]) => ({
       key,
       component: Component,
-      title: Component.title,
+      title: (Component as any).title,
     })),
   },
   integration: {
@@ -267,7 +293,7 @@ const SECTIONS = {
     components: Object.entries(Integrations).map(([key, Component]) => ({
       key,
       component: Component,
-      title: Component.title,
+      title: (Component as any).title,
     })),
   },
   other: {
@@ -279,7 +305,7 @@ const SECTIONS = {
       .map(([key, Component]) => ({
         key,
         component: Component,
-        title: Component.title,
+        title: (Component as any).title,
       })),
   },
 };

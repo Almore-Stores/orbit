@@ -1,5 +1,9 @@
 import { AuthenticatedRequest, withAuth } from '@/lib/withAuth';
 import prisma from '@/utils/database';
+import {
+  isDepartmentLeadSyncEnabled,
+  syncLineManagersFromDepartmentLeads,
+} from '@/utils/departmentLeads';
 import { withPermissionCheck } from '@/utils/permissionsManager';
 import type { NextApiRequest, NextApiResponse } from 'next';
 
@@ -15,6 +19,9 @@ async function editHandler(req: NextApiRequest, res: NextApiResponse) {
     try {
       const { departmentIds, lineManagerId, timezone, birthdayDay, birthdayMonth, discordId } =
         req.body;
+      const leadSyncEnabled = await isDepartmentLeadSyncEnabled(workspaceId);
+      const hasManagerUpdate = Object.prototype.hasOwnProperty.call(req.body, 'lineManagerId');
+      const nextLineManagerId = lineManagerId ? BigInt(lineManagerId) : null;
       const existingMember = await prisma.workspaceMember.findUnique({
         where: {
           workspaceGroupId_userId: {
@@ -40,7 +47,7 @@ async function editHandler(req: NextApiRequest, res: NextApiResponse) {
             },
           },
           data: {
-            lineManagerId: lineManagerId ? BigInt(lineManagerId) : null,
+            ...(hasManagerUpdate ? { lineManagerId: nextLineManagerId } : {}),
             timezone,
             discordId,
           },
@@ -69,7 +76,7 @@ async function editHandler(req: NextApiRequest, res: NextApiResponse) {
           data: {
             workspaceGroupId: workspaceId,
             userId: BigInt(userId),
-            lineManagerId: lineManagerId ? BigInt(lineManagerId) : null,
+            lineManagerId: hasManagerUpdate ? nextLineManagerId : null,
             timezone,
             discordId,
           },
@@ -95,6 +102,12 @@ async function editHandler(req: NextApiRequest, res: NextApiResponse) {
           birthdayMonth: birthdayMonth !== undefined ? birthdayMonth : undefined,
         },
       });
+
+      if (leadSyncEnabled && departmentIds !== undefined && !hasManagerUpdate) {
+        await syncLineManagersFromDepartmentLeads(workspaceId, {
+          userIds: [BigInt(userId)],
+        });
+      }
 
       return res.status(200).json({
         success: true,
